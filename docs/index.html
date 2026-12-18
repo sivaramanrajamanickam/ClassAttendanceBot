@@ -27,6 +27,14 @@
   .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
   .msg { padding: 8px 10px; border-radius: 8px; margin-bottom: 10px; background: #d334; display: none; }
   .hint { color: var(--hint); font-size: 13px; }
+#sig{border:1px dashed #888;border-radius:8px;width:100%;height:170px;touch-action:none;background:#fff;display:block}
+.letter{white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px;font-size:14px;line-height:1.7}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.pick button{flex:1 1 44%}
+.pick button[aria-pressed="true"]{outline:2px solid currentColor}
+.sline{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #eee}
+.sline input{width:20px;height:20px;flex:none}
+#photoPrev{max-width:100%;border-radius:8px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -46,21 +54,35 @@ const T = {
         Yes: 'Approved', Pending: 'Waiting for teacher', No: 'Rejected', sent: 'Request sent to the teacher.', needProfile: 'Save your details first.',
         tpending: 'Waiting for approval', tnone: 'Nothing waiting.', approve: 'Approve', reject: 'Reject', assign: 'Assign a child to a parent',
         parent: 'Parent', child: 'Child', doAssign: 'Assign', parents: 'Registered parents', unlinked: 'No child linked', unlink: 'Remove', active: 'Active', inactive: 'Inactive',
-        choose: 'Choose…', yearLbl: 'Year', cls: 'Class' },
+        choose: 'Choose…', yearLbl: 'Year', cls: 'Class',
+        today: "Who is absent", dateL: 'Date', askBtn: 'Ask the parents', noParent: 'no parent linked', searchS: 'Search student…',
+        Asked: 'Asked', Received: 'Received', sentN: 'Asked {n} parent(s).', missingN: 'No linked parent for: {names}', todayList: 'Sent for this date', nothing: 'Nothing yet.',
+        reasonTitle: 'Reason for absence', pickReason: 'Why was your child away?', 'Family matter': 'Family matter', Health: 'Health', Funeral: 'Funeral', Appointment: 'Appointment',
+        modeL: 'How would you like to tell us?', modeLetter: 'Write a letter', modePhoto: 'Send a photo of the MC or note',
+        extraL: 'Anything to add (optional)', extraReq: 'Please say briefly what happened.', preview: 'Your letter', sigL: 'Sign in the box with your finger',
+        clearSig: 'Clear', submit: 'Send to the school', doneMsg: 'Sent. Thank you.', needSig: 'Please sign in the box.', needPhoto: 'Please choose a photo.',
+        photoL: 'Photo of the MC or handwritten note', doneAlready: 'This one has already been sent.', openFile: 'Open the PDF', loading: 'Please wait…' },
   zh: { title: '班级出席记录', profile: '您的资料', name: '姓名', phone: '电话号码', rel: '与学生的关系', lang: '信件语言',
         Mother: '母亲', Father: '父亲', Guardian: '监护人', Other: '其他', save: '保存资料', saved: '已保存。',
         mykids: '您的孩子', none: '尚未关联孩子。', pick: '选择您的孩子', search: '搜索姓名…', mine: '这是我的孩子',
         Yes: '已确认', Pending: '等待老师确认', No: '已拒绝', sent: '已发送给老师确认。', needProfile: '请先保存资料。',
         tpending: '待确认', tnone: '没有待确认事项。', approve: '确认', reject: '拒绝', assign: '为家长指定孩子',
         parent: '家长', child: '孩子', doAssign: '指定', parents: '已注册家长', unlinked: '未关联孩子', unlink: '移除', active: '启用', inactive: '停用',
-        choose: '请选择…', yearLbl: '年份', cls: '班级' }
+        choose: '请选择…', yearLbl: '年份', cls: '班级',
+        today: '今天谁缺席', dateL: '日期', askBtn: '通知家长', noParent: '未关联家长', searchS: '搜索学生…',
+        Asked: '已询问', Received: '已收到', sentN: '已通知 {n} 位家长。', missingN: '以下学生没有关联家长：{names}', todayList: '该日期已发送', nothing: '暂无记录。',
+        reasonTitle: '缺席原因', pickReason: '孩子为什么没有到校？', 'Family matter': '家庭事务', Health: '健康', Funeral: '丧事', Appointment: '预约',
+        modeL: '您希望如何说明？', modeLetter: '撰写请假信', modePhoto: '上传病假单或手写条照片',
+        extraL: '补充说明（可选）', extraReq: '请简要说明情况。', preview: '您的请假信', sigL: '请用手指在框内签名',
+        clearSig: '清除', submit: '发送给学校', doneMsg: '已发送，谢谢。', needSig: '请先签名。', needPhoto: '请选择照片。',
+        photoL: '病假单或手写条照片', doneAlready: '此项已发送。', openFile: '打开 PDF', loading: '请稍候…' }
 };
 let lang = ((tg.initDataUnsafe.user || {}).language_code || '').startsWith('zh') ? 'zh' : 'en';
 const t = k => T[lang][k] || k;
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = id => document.getElementById(id);
 
-let state = { me: null, roster: [], ov: null, q: '' };
+let state = { me: null, roster: [], ov: null, q: '', absDate: '', abs: null, absList: [], sq: '', picked: {}, rz: null };
 
 async function api(action, data) {
   try {
@@ -75,6 +97,7 @@ function flash(m) { const el = $('msg'); el.textContent = m; el.style.display = 
 
 async function init() {
   $('title').textContent = t('title'); $('langBtn').textContent = lang === 'zh' ? 'EN' : '中文';
+  if (VIEW === 'reason') { await loadReason(); return; }
   state.me = await api('me');
   if (state.me.role === 'teacher' && VIEW === 'teacher') { await loadTeacher(); renderTeacher(); }
   else { state.roster = (await api('roster')).students; renderParent(); }
@@ -112,12 +135,32 @@ function renderParent() {
 }
 
 // ------------------------------------------------------------ teacher view
-async function loadTeacher() { state.ov = await api('teacher.overview'); }
+async function loadTeacher() {
+  state.ov = await api('teacher.overview');
+  const d = await api('absence.roster', { date: state.absDate || undefined });
+  state.absDate = d.date; state.absRoster = d.students;
+  state.absList = (await api('absence.list', { date: state.absDate })).rows;
+}
+
+function absenceCard() {
+  const q = state.sq.toLowerCase();
+  const list = state.absRoster.filter(s => !q || s.name.toLowerCase().includes(q) || String(s.no) === q);
+  return `
+    <div class="card"><h2>${t('today')}</h2>
+      <label>${t('dateL')}</label><input id="absDate" type="date" value="${esc(state.absDate)}">
+      <input id="sSearch" placeholder="${t('searchS')}" value="${esc(state.sq)}">
+      <div>${list.map(s => `<label class="sline"><input type="checkbox" data-pick="${esc(s.studentId)}" ${state.picked[s.studentId] ? 'checked' : ''} ${s.parents ? '' : 'disabled'}>
+        <span>${esc(s.no)}. ${esc(s.name)} ${s.parents ? '' : `<span class="hint">(${t('noParent')})</span>`} ${s.asked ? `<span class="tag Yes">${t(s.asked)}</span>` : ''}</span></label>`).join('')}</div>
+      <p><button id="askBtn">${t('askBtn')}</button></p></div>
+    <div class="card"><h2>${t('todayList')}</h2>
+      ${state.absList.length ? state.absList.map(r => `<div class="row"><span>${esc(r.student)} ${r.reason ? '· ' + esc(r.reason) : ''}</span>
+        <span>${r.file ? `<a href="${esc(r.file)}" target="_blank">${t('openFile')}</a> ` : ''}<span class="tag ${r.status === 'Received' ? 'Yes' : 'Pending'}">${t(r.status)}</span></span></div>`).join('') : `<span class="hint">${t('nothing')}</span>`}</div>`;
+}
 function renderTeacher() {
   const ov = state.ov;
   const pending = [];
   ov.parents.forEach(p => p.children.forEach(c => { if (c.approved === 'Pending') pending.push({ p, c }); }));
-  $('app').innerHTML = `
+  $('app').innerHTML = absenceCard() + `
     <div class="card"><h2>${t('tpending')}</h2>
       ${pending.length ? pending.map(x => `<div class="row"><span>${esc(x.p.name)} (${esc(x.p.relationship)}) → <strong>${esc(x.c.name)}</strong></span>
         <span><button class="small" data-dec="Yes" data-t="${esc(x.p.telegramId)}" data-s="${esc(x.c.studentId)}">${t('approve')}</button>
@@ -131,10 +174,129 @@ function renderTeacher() {
         ${p.children.length ? p.children.map(c => `${esc(c.name)} <span class="tag ${esc(c.approved)}">${t(c.approved)}</span> <a href="#" data-unlink data-t="${esc(p.telegramId)}" data-s="${esc(c.studentId)}">✕</a>`).join('<br>') : `<span class="hint">${t('unlinked')}</span>`}</div>
         <button class="small ghost" data-status="${p.status === 'Inactive' ? 'Active' : 'Inactive'}" data-t="${esc(p.telegramId)}">${p.status === 'Inactive' ? t('inactive') : t('active')}</button></div>`).join('')}</div>`;
   const reload = async () => { await loadTeacher(); renderTeacher(); };
+  $('absDate').onchange = async e => { state.absDate = e.target.value; state.picked = {}; reload(); };
+  $('sSearch').oninput = e => { state.sq = e.target.value; const pos = e.target.selectionStart; renderTeacher(); $('sSearch').focus(); $('sSearch').setSelectionRange(pos, pos); };
+  document.querySelectorAll('[data-pick]').forEach(c => c.onchange = () => { state.picked[c.dataset.pick] = c.checked; });
+  $('askBtn').onclick = async () => {
+    const ids = Object.keys(state.picked).filter(k => state.picked[k]);
+    if (!ids.length) return;
+    $('askBtn').disabled = true;
+    const r = await api('absence.send', { date: state.absDate, studentIds: ids });
+    flash(t('sentN').replace('{n}', r.sent) + (r.missing.length ? ' ' + t('missingN').replace('{names}', r.missing.join(', ')) : ''));
+    state.picked = {}; reload();
+  };
   document.querySelectorAll('[data-dec]').forEach(b => b.onclick = async () => { await api('teacher.decide', { telegramId: b.dataset.t, studentId: b.dataset.s, decision: b.dataset.dec }); reload(); });
   $('aBtn').onclick = async () => { if (!$('aP').value || !$('aS').value) return; await api('teacher.assign', { telegramId: $('aP').value, studentId: $('aS').value }); reload(); };
   document.querySelectorAll('[data-unlink]').forEach(a => a.onclick = async e => { e.preventDefault(); await api('teacher.unlink', { telegramId: a.dataset.t, studentId: a.dataset.s }); reload(); });
   document.querySelectorAll('[data-status]').forEach(b => b.onclick = async () => { await api('teacher.parentStatus', { telegramId: b.dataset.t, status: b.dataset.status }); reload(); });
+}
+
+// ------------------------------------------------------------ parent: reason for one absence
+const REASONS = ['Family matter', 'Health', 'Funeral', 'Appointment', 'Other'];
+
+async function loadReason() {
+  const id = new URLSearchParams(location.search).get('a');
+  state.rz = await api('absence.get', { id });
+  if (state.rz.language === 'ZH') lang = 'zh'; else lang = 'en';
+  $('title').textContent = t('reasonTitle'); $('langBtn').textContent = lang === 'zh' ? 'EN' : '中文';
+  state.reason = state.reason || ''; state.mode = state.mode || 'letter'; state.photo = state.photo || '';
+  renderReason();
+}
+
+function letterText() {
+  const p = state.rz.parts || {};
+  const extra = (($('extra') || {}).value || '').trim();
+  let body = p[state.reason] || p['Other'] || '';
+  if (body.indexOf('{EXTRA}') > -1) body = body.replace(/\{EXTRA\}/g, extra || '…');
+  else if (extra) body = body + '\n\n' + extra;
+  return [p.Salutation, body, p.Closing].filter(Boolean).join('\n\n');
+}
+
+function renderReason() {
+  const z = state.rz;
+  if (z.status === 'Received') { $('app').innerHTML = `<div class="card"><h2>${t('doneAlready')}</h2></div>`; return; }
+  const extraVal = (($('extra') || {}).value) || '';
+  $('app').innerHTML = `
+    <div class="card"><h2>${esc(z.student)}</h2>
+      <span class="hint">${esc(z.className)} · ${esc(z.date)}</span></div>
+    <div class="card"><h2>${t('pickReason')}</h2>
+      <div class="pick">${REASONS.map(r => `<button class="small ghost" data-r="${esc(r)}" aria-pressed="${state.reason === r}">${t(r)}</button>`).join('')}</div></div>
+    ${state.reason ? `
+    <div class="card"><h2>${t('modeL')}</h2>
+      <div class="pick">
+        <button class="small ghost" data-m="letter" aria-pressed="${state.mode === 'letter'}">${t('modeLetter')}</button>
+        <button class="small ghost" data-m="photo" aria-pressed="${state.mode === 'photo'}">${t('modePhoto')}</button></div></div>
+    <div class="card">
+      <label>${t('extraL')}</label><textarea id="extra" rows="3">${esc(extraVal)}</textarea>
+      ${state.mode === 'letter' ? `
+        <h2 style="margin-top:14px">${t('preview')}</h2>
+        <div class="letter" id="prev"></div>
+        <label style="margin-top:14px">${t('sigL')}</label>
+        <canvas id="sig"></canvas>
+        <p><button class="small ghost" id="clearSig">${t('clearSig')}</button></p>` : `
+        <label style="margin-top:14px">${t('photoL')}</label>
+        <input id="photo" type="file" accept="image/*" capture="environment">
+        ${state.photo ? `<img id="photoPrev" src="${state.photo}">` : ''}`}
+      <p><button id="sendBtn">${t('submit')}</button></p></div>` : ''}`;
+
+  document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { state.reason = b.dataset.r; renderReason(); });
+  document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { state.mode = b.dataset.m; renderReason(); });
+  if (!state.reason) return;
+  const ex = $('extra');
+  if ($('prev')) { $('prev').textContent = letterText(); ex.oninput = () => { $('prev').textContent = letterText(); }; }
+  if ($('sig')) initSig();
+  if ($('photo')) $('photo').onchange = e => readPhoto(e.target.files[0]);
+  $('sendBtn').onclick = submitReason;
+}
+
+let sigCtx = null, sigUsed = false;
+function initSig() {
+  const c = $('sig'), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  c.width = r.width * dpr; c.height = r.height * dpr;
+  const x = c.getContext('2d'); x.scale(dpr, dpr);
+  x.lineWidth = 2.2; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#111';
+  sigCtx = x; sigUsed = false;
+  let drawing = false;
+  const pos = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  c.onpointerdown = e => { drawing = true; sigUsed = true; c.setPointerCapture(e.pointerId); const [a, b] = pos(e); x.beginPath(); x.moveTo(a, b); };
+  c.onpointermove = e => { if (!drawing) return; e.preventDefault(); const [a, b] = pos(e); x.lineTo(a, b); x.stroke(); };
+  c.onpointerup = c.onpointercancel = () => { drawing = false; };
+  $('clearSig').onclick = () => { x.clearRect(0, 0, c.width, c.height); sigUsed = false; };
+}
+
+function readPhoto(file) {
+  if (!file) return;
+  const fr = new FileReader();
+  fr.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 1400, sc = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      state.photo = c.toDataURL('image/jpeg', 0.82);
+      renderReason();
+    };
+    img.src = fr.result;
+  };
+  fr.readAsDataURL(file);
+}
+
+async function submitReason() {
+  const extra = ($('extra').value || '').trim();
+  if (state.mode === 'photo' && !state.photo) return flash(t('needPhoto'));
+  if (state.mode === 'letter' && !sigUsed) return flash(t('needSig'));
+  if (state.reason === 'Other' && !extra) return flash(t('extraReq'));
+  $('sendBtn').disabled = true; flash(t('loading'));
+  try {
+    await api('absence.submit', {
+      id: state.rz.id, reason: state.reason, extra: extra, mode: state.mode,
+      signature: state.mode === 'letter' ? $('sig').toDataURL('image/png') : '',
+      photo: state.mode === 'photo' ? state.photo : ''
+    });
+  } catch (e) { $('sendBtn').disabled = false; return; }
+  $('app').innerHTML = `<div class="card"><h2>${t('doneMsg')}</h2></div>`;
+  setTimeout(() => tg.close(), 1800);
 }
 
 init();
