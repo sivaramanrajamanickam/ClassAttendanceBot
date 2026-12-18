@@ -102,7 +102,7 @@ async function init() {
   if (state.me.role === 'teacher' && VIEW === 'teacher') { await loadTeacher(); renderTeacher(); }
   else { state.roster = (await api('roster')).students; renderParent(); }
 }
-$('langBtn').onclick = () => { lang = lang === 'zh' ? 'en' : 'zh'; init(); };
+$('langBtn').onclick = () => { lang = lang === 'zh' ? 'en' : 'zh'; state.langSet = true; init(); };
 
 // ------------------------------------------------------------ parent view
 function renderParent() {
@@ -197,7 +197,7 @@ const REASONS = ['Family matter', 'Health', 'Funeral', 'Appointment', 'Other'];
 async function loadReason() {
   const id = new URLSearchParams(location.search).get('a');
   state.rz = await api('absence.get', { id });
-  if (state.rz.language === 'ZH') lang = 'zh'; else lang = 'en';
+  if (!state.langSet) { lang = state.rz.language === 'ZH' ? 'zh' : 'en'; state.langSet = true; }
   $('title').textContent = t('reasonTitle'); $('langBtn').textContent = lang === 'zh' ? 'EN' : '中文';
   state.reason = state.reason || ''; state.mode = state.mode || 'letter'; state.photo = state.photo || '';
   renderReason();
