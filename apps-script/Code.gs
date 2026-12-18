@@ -3,11 +3,11 @@
  *
  * Script Properties required (Project settings > Script properties):
  *   BOT_TOKEN        token from @BotFather
- *   WEBHOOK_SECRET   any long random string (used in the webhook URL)
  *   SHEET_ID         id of the "Class Attendance Bot - Data" Google Sheet
  *   TEACHER_PASSCODE any private word; you send "/teacher <passcode>" once to become the teacher
  *   WEBAPP_URL       the web app address ending in /exec (Deploy > Manage deployments)
- *   RELAY_URL        (optional) the Cloudflare Worker address; Telegram then talks to the worker instead
+ *
+ * The bot does not use a webhook: see Poll.gs.
  */
 
 var TZ = 'Asia/Kuala_Lumpur';
@@ -16,16 +16,6 @@ var TZ = 'Asia/Kuala_Lumpur';
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
 function ss_() { return SpreadsheetApp.openById(prop_('SHEET_ID')); }
 function now_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
-
-/** Run once from the editor after deploying the web app. */
-function setupWebhook() {
-  var relay = prop_('RELAY_URL');                       // Cloudflare Worker address, if used
-  var base = relay || prop_('WEBAPP_URL') || ScriptApp.getService().getUrl();
-  if (!relay && !/\/exec$/.test(base)) throw new Error('Add a Script Property WEBAPP_URL with the address ending in /exec (Deploy > Manage deployments).');
-  var url = base + '?s=' + encodeURIComponent(prop_('WEBHOOK_SECRET'));
-  var res = tg_('setWebhook', { url: url, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true });
-  Logger.log(JSON.stringify(res));
-}
 
 function tg_(method, params) {
   var r = UrlFetchApp.fetch('https://api.telegram.org/bot' + prop_('BOT_TOKEN') + '/' + method, {
