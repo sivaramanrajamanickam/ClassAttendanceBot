@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Class Attendance</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="config.js"></script>
+<style>
+  :root { --bg: var(--tg-theme-bg-color, #fff); --fg: var(--tg-theme-text-color, #111); --hint: var(--tg-theme-hint-color, #777);
+          --btn: var(--tg-theme-button-color, #2481cc); --btnfg: var(--tg-theme-button-text-color, #fff); --card: var(--tg-theme-secondary-bg-color, #f2f2f7); }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px; font: 16px/1.4 -apple-system, "Segoe UI", Roboto, "Noto Sans SC", sans-serif; background: var(--bg); color: var(--fg); }
+  h2 { margin: 0 0 8px; font-size: 18px; }
+  .card { background: var(--card); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  label { display: block; font-size: 13px; color: var(--hint); margin: 8px 0 2px; }
+  input, select { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #8884; background: var(--bg); color: var(--fg); font-size: 16px; }
+  button { background: var(--btn); color: var(--btnfg); border: 0; border-radius: 8px; padding: 10px 14px; font-size: 15px; cursor: pointer; }
+  button.small { padding: 6px 10px; font-size: 13px; }
+  button.ghost { background: transparent; color: var(--btn); border: 1px solid var(--btn); }
+  button.danger { background: #d33; }
+  button:disabled { opacity: .5; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid #8882; }
+  .row:last-child { border-bottom: 0; }
+  .tag { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #8883; }
+  .tag.Yes { background: #2a9d4a; color: #fff; } .tag.Pending { background: #e0a800; color: #000; } .tag.No { background: #d33; color: #fff; }
+  .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .msg { padding: 8px 10px; border-radius: 8px; margin-bottom: 10px; background: #d334; display: none; }
+  .hint { color: var(--hint); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="top"><strong id="title"></strong><button class="small ghost" id="langBtn"></button></div>
+<div class="msg" id="msg"></div>
+<div id="app">...</div>
+
+<script>
+const tg = window.Telegram.WebApp;
+tg.ready(); tg.expand();
+const VIEW = new URLSearchParams(location.search).get('v') || 'setup';
+
+const T = {
+  en: { title: 'Class Attendance', profile: 'Your details', name: 'Full name', phone: 'Phone number', rel: 'Relationship to child', lang: 'Letter language',
+        Mother: 'Mother', Father: 'Father', Guardian: 'Guardian', Other: 'Other', save: 'Save details', saved: 'Saved.',
+        mykids: 'Your children', none: 'No child linked yet.', pick: 'Select your child', search: 'Search name…', mine: 'This is my child',
+        Yes: 'Approved', Pending: 'Waiting for teacher', No: 'Rejected', sent: 'Request sent to the teacher.', needProfile: 'Save your details first.',
+        tpending: 'Waiting for approval', tnone: 'Nothing waiting.', approve: 'Approve', reject: 'Reject', assign: 'Assign a child to a parent',
+        parent: 'Parent', child: 'Child', doAssign: 'Assign', parents: 'Registered parents', unlinked: 'No child linked', unlink: 'Remove', active: 'Active', inactive: 'Inactive',
+        choose: 'Choose…', yearLbl: 'Year', cls: 'Class' },
+  zh: { title: '班级出席记录', profile: '您的资料', name: '姓名', phone: '电话号码', rel: '与学生的关系', lang: '信件语言',
+        Mother: '母亲', Father: '父亲', Guardian: '监护人', Other: '其他', save: '保存资料', saved: '已保存。',
+        mykids: '您的孩子', none: '尚未关联孩子。', pick: '选择您的孩子', search: '搜索姓名…', mine: '这是我的孩子',
+        Yes: '已确认', Pending: '等待老师确认', No: '已拒绝', sent: '已发送给老师确认。', needProfile: '请先保存资料。',
+        tpending: '待确认', tnone: '没有待确认事项。', approve: '确认', reject: '拒绝', assign: '为家长指定孩子',
+        parent: '家长', child: '孩子', doAssign: '指定', parents: '已注册家长', unlinked: '未关联孩子', unlink: '移除', active: '启用', inactive: '停用',
+        choose: '请选择…', yearLbl: '年份', cls: '班级' }
+};
+let lang = ((tg.initDataUnsafe.user || {}).language_code || '').startsWith('zh') ? 'zh' : 'en';
+const t = k => T[lang][k] || k;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+
+let state = { me: null, roster: [], ov: null, q: '' };
+
+async function api(action, data) {
+  try {
+    const r = await fetch(window.CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ action, initData: tg.initData }, data || {})) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'Error');
+    return j;
+  } catch (e) { flash(e.message); throw e; }
+}
+function flash(m) { const el = $('msg'); el.textContent = m; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 4000); }
+
+async function init() {
+  $('title').textContent = t('title'); $('langBtn').textContent = lang === 'zh' ? 'EN' : '中文';
+  state.me = await api('me');
+  if (state.me.role === 'teacher' && VIEW === 'teacher') { await loadTeacher(); renderTeacher(); }
+  else { state.roster = (await api('roster')).students; renderParent(); }
+}
+$('langBtn').onclick = () => { lang = lang === 'zh' ? 'en' : 'zh'; init(); };
+
+// ------------------------------------------------------------ parent view
+function renderParent() {
+  const p = state.me.profile;
+  const kids = state.me.children;
+  const q = state.q.toLowerCase();
+  const list = state.roster.filter(s => !q || s.name.toLowerCase().includes(q));
+  $('app').innerHTML = `
+    <div class="card"><h2>${t('profile')}</h2>
+      <label>${t('name')}</label><input id="pName" value="${esc(p.name)}">
+      <label>${t('phone')}</label><input id="pPhone" type="tel" value="${esc(p.phone)}">
+      <label>${t('rel')}</label><select id="pRel">${['Mother', 'Father', 'Guardian', 'Other'].map(r => `<option value="${r}" ${p.relationship === r ? 'selected' : ''}>${t(r)}</option>`).join('')}</select>
+      <label>${t('lang')}</label><select id="pLang"><option value="EN" ${p.language === 'EN' ? 'selected' : ''}>English</option><option value="ZH" ${p.language === 'ZH' ? 'selected' : ''}>中文</option></select>
+      <p><button id="saveBtn">${t('save')}</button></p></div>
+    <div class="card"><h2>${t('mykids')}</h2>
+      ${kids.length ? kids.map(k => `<div class="row"><span>${esc(k.name)}</span><span class="tag ${esc(k.approved)}">${t(k.approved)}</span></div>`).join('') : `<span class="hint">${t('none')}</span>`}</div>
+    <div class="card"><h2>${t('pick')}</h2>
+      <input id="search" placeholder="${t('search')}" value="${esc(state.q)}">
+      <div>${list.map(s => `<div class="row"><span>${esc(s.no)}. ${esc(s.name)}</span>${s.mine ? `<span class="tag ${esc(s.mine)}">${t(s.mine)}</span>` : `<button class="small" data-claim="${esc(s.studentId)}">${t('mine')}</button>`}</div>`).join('')}</div></div>`;
+  $('saveBtn').onclick = async () => {
+    await api('saveProfile', { name: $('pName').value, phone: $('pPhone').value, relationship: $('pRel').value, language: $('pLang').value });
+    state.me = await api('me'); flash(t('saved')); renderParent();
+  };
+  $('search').oninput = e => { state.q = e.target.value; const pos = e.target.selectionStart; renderParent(); $('search').focus(); $('search').setSelectionRange(pos, pos); };
+  document.querySelectorAll('[data-claim]').forEach(b => b.onclick = async () => {
+    if (!state.me.profile.name || !state.me.profile.phone) return flash(t('needProfile'));
+    await api('claim', { studentId: b.dataset.claim });
+    state.me = await api('me'); state.roster = (await api('roster')).students; flash(t('sent')); renderParent();
+  });
+}
+
+// ------------------------------------------------------------ teacher view
+async function loadTeacher() { state.ov = await api('teacher.overview'); }
+function renderTeacher() {
+  const ov = state.ov;
+  const pending = [];
+  ov.parents.forEach(p => p.children.forEach(c => { if (c.approved === 'Pending') pending.push({ p, c }); }));
+  $('app').innerHTML = `
+    <div class="card"><h2>${t('tpending')}</h2>
+      ${pending.length ? pending.map(x => `<div class="row"><span>${esc(x.p.name)} (${esc(x.p.relationship)}) → <strong>${esc(x.c.name)}</strong></span>
+        <span><button class="small" data-dec="Yes" data-t="${esc(x.p.telegramId)}" data-s="${esc(x.c.studentId)}">${t('approve')}</button>
+        <button class="small danger" data-dec="No" data-t="${esc(x.p.telegramId)}" data-s="${esc(x.c.studentId)}">${t('reject')}</button></span></div>`).join('') : `<span class="hint">${t('tnone')}</span>`}</div>
+    <div class="card"><h2>${t('assign')}</h2>
+      <label>${t('parent')}</label><select id="aP"><option value="">${t('choose')}</option>${ov.parents.map(p => `<option value="${esc(p.telegramId)}">${esc(p.name)}${p.phone ? ' · ' + esc(p.phone) : ''}</option>`).join('')}</select>
+      <label>${t('child')}</label><select id="aS"><option value="">${t('choose')}</option>${ov.students.map(s => `<option value="${esc(s.studentId)}">${esc(s.name)}${s.linked ? ' ✓' : ''}</option>`).join('')}</select>
+      <p><button id="aBtn">${t('doAssign')}</button></p></div>
+    <div class="card"><h2>${t('parents')} (${ov.parents.length})</h2>
+      ${ov.parents.map(p => `<div class="row" style="align-items:flex-start"><div><strong>${esc(p.name)}</strong> <span class="hint">${esc(p.relationship)} ${esc(p.phone)}</span><br>
+        ${p.children.length ? p.children.map(c => `${esc(c.name)} <span class="tag ${esc(c.approved)}">${t(c.approved)}</span> <a href="#" data-unlink data-t="${esc(p.telegramId)}" data-s="${esc(c.studentId)}">✕</a>`).join('<br>') : `<span class="hint">${t('unlinked')}</span>`}</div>
+        <button class="small ghost" data-status="${p.status === 'Inactive' ? 'Active' : 'Inactive'}" data-t="${esc(p.telegramId)}">${p.status === 'Inactive' ? t('inactive') : t('active')}</button></div>`).join('')}</div>`;
+  const reload = async () => { await loadTeacher(); renderTeacher(); };
+  document.querySelectorAll('[data-dec]').forEach(b => b.onclick = async () => { await api('teacher.decide', { telegramId: b.dataset.t, studentId: b.dataset.s, decision: b.dataset.dec }); reload(); });
+  $('aBtn').onclick = async () => { if (!$('aP').value || !$('aS').value) return; await api('teacher.assign', { telegramId: $('aP').value, studentId: $('aS').value }); reload(); };
+  document.querySelectorAll('[data-unlink]').forEach(a => a.onclick = async e => { e.preventDefault(); await api('teacher.unlink', { telegramId: a.dataset.t, studentId: a.dataset.s }); reload(); });
+  document.querySelectorAll('[data-status]').forEach(b => b.onclick = async () => { await api('teacher.parentStatus', { telegramId: b.dataset.t, status: b.dataset.status }); reload(); });
+}
+
+init();
+</script>
+</body>
+</html>
