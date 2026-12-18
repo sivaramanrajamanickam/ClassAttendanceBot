@@ -20,6 +20,7 @@ Next: daily absent list, reason forms, letter generator with signature, file sto
    - `WEBHOOK_SECRET`: any long random string
    - `SHEET_ID`: the long id in the Sheet's address (between `/d/` and `/edit`)
    - `TEACHER_PASSCODE`: a private word only you know
+   - `WEBAPP_URL`: the web app address ending in `/exec` (from step 4 below, so add it after deploying)
 4. **Deploy.** Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone. Copy the web app address.
 5. **GitHub Pages.** Repo Settings > Pages > Deploy from a branch > `main` and `/docs`. Edit `docs/config.js` and paste the web app address from step 4.
 6. **Sheet settings.** In the Settings tab, fill in Class name and Mini App URL (your GitHub Pages address).
