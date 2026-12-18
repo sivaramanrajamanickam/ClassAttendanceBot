@@ -282,7 +282,7 @@ function handleApi_(b) {
     case 'saveProfile': return withLock_(function () { return saveProfile_(user, b); });
     case 'roster': return ok_({ students: roster_(user.id, S) });
     case 'claim': return withLock_(function () { return claim_(user, String(b.studentId), S); });
-    default: return err_('Unknown action.');
+    default: return absenceApi_(a, b, user, S, teacher);
   }
 }
 
