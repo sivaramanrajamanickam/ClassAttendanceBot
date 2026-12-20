@@ -100,14 +100,14 @@ const $ = id => document.getElementById(id);
 
 let state = { me: null, roster: [], ov: null, q: '', absDate: '', abs: null, absList: [], sq: '', picked: {}, rz: null };
 
-async function api(action, data) {
+async function api(action, data, quiet) {
   try {
     const r = await fetch(window.CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(Object.assign({ action, initData: tg.initData }, data || {})) });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'Error');
     return j;
-  } catch (e) { flash(e.message); throw e; }
+  } catch (e) { if (!quiet) flash(e.message); throw e; }
 }
 function flash(m) { const el = $('msg'); el.textContent = m; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 4000); }
 
@@ -152,9 +152,16 @@ function renderParent() {
 
 // ------------------------------------------------------------ teacher view
 async function loadTeacher() {
-  const d = await api('absence.panel', { date: state.absDate || undefined });
-  state.ov = { parents: d.parents, students: d.students, year: d.year };
-  state.absDate = d.date; state.absRoster = d.students; state.absList = d.rows;
+  try {
+    const d = await api('absence.panel', { date: state.absDate || undefined }, true);
+    state.ov = { parents: d.parents, students: d.students, year: d.year };
+    state.absDate = d.date; state.absRoster = d.students; state.absList = d.rows;
+    return;
+  } catch (e) { /* older backend: fall back to the three separate calls */ }
+  state.ov = await api('teacher.overview');
+  const d = await api('absence.roster', { date: state.absDate || undefined });
+  state.absDate = d.date; state.absRoster = d.students;
+  state.absList = (await api('absence.list', { date: state.absDate })).rows;
 }
 
 function absenceCard() {

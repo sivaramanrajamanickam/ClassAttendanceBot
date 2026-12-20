@@ -29,6 +29,17 @@ return { studentId: s2['StudentID'], no: s2['No.'], name: s2['Name'], parents: n
 });
 return ok_({ date: d0, students: roster, rows: todays, parents: parents, year: String(S['School year']) });
 }
+if (a === 'absence.roster') {
+if (!teacher) return err_('Teachers only.');
+var d1 = String(b.date || today_());
+var ask1 = {};
+table_('Absences').rows.forEach(function (r) { if (dateStr_(r['Date']) === d1) ask1[r['StudentID']] = r['Status']; });
+var lk1 = linksFor_(S);
+return ok_({ date: d1, students: studentsActive_(S).map(function (s1) {
+var n1 = lk1.filter(function (l) { return l['StudentID'] === s1['StudentID'] && l['Approved'] === 'Yes'; }).length;
+return { studentId: s1['StudentID'], no: s1['No.'], name: s1['Name'], parents: n1, asked: ask1[s1['StudentID']] || '' };
+}) });
+}
 if (a === 'absence.send') {
 if (!teacher) return err_('Teachers only.');
 return withLock_(function () { return sendAsks_(b, S); });
