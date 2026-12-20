@@ -4,17 +4,30 @@
 // Settings tab says so, forwarded to the HEM teacher as a PDF.
 
 function absenceApi_(a, b, user, S, teacher) {
-if (a === 'absence.roster') {
+if (a === 'absence.panel') {
 if (!teacher) return err_('Teachers only.');
-var date = String(b.date || today_());
-var asked = {};
-table_('Absences').rows.forEach(function (r) { if (dateStr_(r['Date']) === date) asked[r['StudentID']] = r['Status']; });
-var links = linksFor_(S);
-var list = studentsActive_(S).map(function (s) {
-var n = links.filter(function (l) { return l['StudentID'] === s['StudentID'] && l['Approved'] === 'Yes'; }).length;
-return { studentId: s['StudentID'], no: s['No.'], name: s['Name'], parents: n, asked: asked[s['StudentID']] || '' };
+var d0 = String(b.date || today_());
+var lk = linksFor_(S);
+var st = studentsActive_(S);
+var ab = table_('Absences').rows;
+var askedBy = {}, todays = [];
+ab.forEach(function (r) {
+if (dateStr_(r['Date']) !== d0) return;
+askedBy[r['StudentID']] = r['Status'];
+todays.push({ id: r['ID'], student: r['Student name'], reason: r['Reason type'], status: r['Status'], file: r['File link'], hem: r['Forwarded to HEM'] });
 });
-return ok_({ date: date, students: list });
+var parents = table_('Parents').rows.map(function (p) {
+return {
+telegramId: String(p['TelegramID']), name: p['Name'], phone: String(p['Phone'] || ''), relationship: p['Relationship'], status: p['Status'],
+children: lk.filter(function (l) { return String(l['TelegramID']) === String(p['TelegramID']); })
+.map(function (l) { return { studentId: l['StudentID'], name: l['Student name'], approved: l['Approved'], by: l['Linked by'] }; })
+};
+});
+var roster = st.map(function (s2) {
+var n = lk.filter(function (l) { return l['StudentID'] === s2['StudentID'] && l['Approved'] === 'Yes'; }).length;
+return { studentId: s2['StudentID'], no: s2['No.'], name: s2['Name'], parents: n, linked: n, asked: askedBy[s2['StudentID']] || '' };
+});
+return ok_({ date: d0, students: roster, rows: todays, parents: parents, year: String(S['School year']) });
 }
 if (a === 'absence.send') {
 if (!teacher) return err_('Teachers only.');
@@ -44,11 +57,12 @@ function newId_() { return 'A' + Date.now().toString(36) + Math.floor(Math.rando
 function sendAsks_(b, S) {
 var date = String(b.date || today_());
 var ids = b.studentIds || [];
-var links = linksFor_(S), sent = 0, missing = [];
+var links = linksFor_(S), students = studentsActive_(S);
 var existing = table_('Absences').rows;
+var sent = 0, missing = [], blocked = [];
 for (var i = 0; i < ids.length; i++) {
 var sid = String(ids[i]);
-var s = studentsActive_(S).filter(function (x) { return x['StudentID'] === sid; })[0];
+var s = students.filter(function (x) { return x['StudentID'] === sid; })[0];
 if (!s) continue;
 var ps = links.filter(function (l) { return l['StudentID'] === sid && l['Approved'] === 'Yes'; });
 if (!ps.length) { missing.push(s['Name']); continue; }
@@ -58,15 +72,19 @@ var dup = existing.filter(function (r) { return dateStr_(r['Date']) === date && 
 if (dup) continue;
 var p = findParent_(tid), zh = p && p.Language === 'ZH';
 var id = newId_();
-append_('Absences', { ID: id, Date: date, StudentID: sid, 'Student name': s['Name'], Class: S['Class name'], TelegramID: tid, Language: zh ? 'ZH' : 'EN', 'Submitted at': '', Status: 'Asked', 'Forwarded to HEM': '' });
 var msg = zh
 ? s['Name'] + ' 今天（' + date + '）没有到校。请点击下方按钮说明原因。'
 : s['Name'] + ' was not in school on ' + date + '. Please tap below to tell us why.';
-send_(tid, msg, miniButton_(S, 'reason&a=' + id, zh ? '填写原因' : 'Give the reason'));
+var res = send_(tid, msg, miniButton_(S, 'reason&a=' + id, zh ? '填写原因' : 'Give the reason'));
+if (!res || !res.ok) {                       // usually: the parent has never pressed Start
+blocked.push(((p && p.Name) || tid) + ' / ' + s['Name']);
+continue;
+}
+append_('Absences', { ID: id, Date: date, StudentID: sid, 'Student name': s['Name'], Class: S['Class name'], TelegramID: tid, Language: zh ? 'ZH' : 'EN', 'Submitted at': '', Status: 'Asked', 'Forwarded to HEM': '' });
 sent++;
 }
 }
-return ok_({ sent: sent, missing: missing });
+return ok_({ sent: sent, missing: missing, blocked: blocked });
 }
 
 function findAbsence_(id) {

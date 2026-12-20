@@ -45,7 +45,17 @@
 <script>
 const tg = window.Telegram.WebApp;
 tg.ready(); tg.expand();
-const VIEW = new URLSearchParams(location.search).get('v') || 'setup';
+const BUILD = '2026-12-20b';
+function qp(n) {
+  let v = new URLSearchParams(location.search).get(n);
+  if (v) return v;
+  v = new URLSearchParams(location.hash.replace(/^#/, '')).get(n);
+  if (v) return v;
+  const sp = (window.Telegram.WebApp.initDataUnsafe || {}).start_param || '';
+  if (sp) { v = new URLSearchParams(sp.replace(/__/g, '&')).get(n); if (v) return v; }
+  return null;
+}
+const VIEW = qp('v') || 'setup';
 
 const T = {
   en: { title: 'Class Attendance', profile: 'Your details', name: 'Full name', phone: 'Phone number', rel: 'Relationship to child', lang: 'Letter language',
@@ -61,7 +71,10 @@ const T = {
         modeL: 'How would you like to tell us?', modeLetter: 'Write a letter', modePhoto: 'Send a photo of the MC or note',
         extraL: 'Anything to add (optional)', extraReq: 'Please say briefly what happened.', preview: 'Your letter', sigL: 'Sign in the box with your finger',
         clearSig: 'Clear', submit: 'Send to the school', doneMsg: 'Sent. Thank you.', needSig: 'Please sign in the box.', needPhoto: 'Please choose a photo.',
-        photoL: 'Photo of the MC or handwritten note', doneAlready: 'This one has already been sent.', openFile: 'Open the PDF', loading: 'Please wait…' },
+        photoL: 'Photo of the MC or handwritten note', doneAlready: 'This one has already been sent.', openFile: 'Open the PDF', loading: 'Please wait…',
+        blockedN: 'Could not reach (they must press Start on the bot first): {names}',
+        cantOpen: 'This link did not carry an absence request',
+        cantOpenHint: 'Open it from the message the teacher sent you, by tapping the button in that message. Show this screen to your teacher if it keeps happening.' },
   zh: { title: '班级出席记录', profile: '您的资料', name: '姓名', phone: '电话号码', rel: '与学生的关系', lang: '信件语言',
         Mother: '母亲', Father: '父亲', Guardian: '监护人', Other: '其他', save: '保存资料', saved: '已保存。',
         mykids: '您的孩子', none: '尚未关联孩子。', pick: '选择您的孩子', search: '搜索姓名…', mine: '这是我的孩子',
@@ -75,7 +88,10 @@ const T = {
         modeL: '您希望如何说明？', modeLetter: '撰写请假信', modePhoto: '上传病假单或手写条照片',
         extraL: '补充说明（可选）', extraReq: '请简要说明情况。', preview: '您的请假信', sigL: '请用手指在框内签名',
         clearSig: '清除', submit: '发送给学校', doneMsg: '已发送，谢谢。', needSig: '请先签名。', needPhoto: '请选择照片。',
-        photoL: '病假单或手写条照片', doneAlready: '此项已发送。', openFile: '打开 PDF', loading: '请稍候…' }
+        photoL: '病假单或手写条照片', doneAlready: '此项已发送。', openFile: '打开 PDF', loading: '请稍候…',
+        blockedN: '无法通知（对方需先在机器人上按 Start）：{names}',
+        cantOpen: '此链接未包含缺席通知',
+        cantOpenHint: '请从老师发给您的消息中，点击那条消息里的按钮打开。若仍然如此，请将此屏幕显示给老师。' }
 };
 let lang = ((tg.initDataUnsafe.user || {}).language_code || '').startsWith('zh') ? 'zh' : 'en';
 const t = k => T[lang][k] || k;
@@ -136,10 +152,9 @@ function renderParent() {
 
 // ------------------------------------------------------------ teacher view
 async function loadTeacher() {
-  state.ov = await api('teacher.overview');
-  const d = await api('absence.roster', { date: state.absDate || undefined });
-  state.absDate = d.date; state.absRoster = d.students;
-  state.absList = (await api('absence.list', { date: state.absDate })).rows;
+  const d = await api('absence.panel', { date: state.absDate || undefined });
+  state.ov = { parents: d.parents, students: d.students, year: d.year };
+  state.absDate = d.date; state.absRoster = d.students; state.absList = d.rows;
 }
 
 function absenceCard() {
@@ -182,7 +197,10 @@ function renderTeacher() {
     if (!ids.length) return;
     $('askBtn').disabled = true;
     const r = await api('absence.send', { date: state.absDate, studentIds: ids });
-    flash(t('sentN').replace('{n}', r.sent) + (r.missing.length ? ' ' + t('missingN').replace('{names}', r.missing.join(', ')) : ''));
+    let m = t('sentN').replace('{n}', r.sent);
+    if (r.missing && r.missing.length) m += ' ' + t('missingN').replace('{names}', r.missing.join(', '));
+    if (r.blocked && r.blocked.length) m += ' ' + t('blockedN').replace('{names}', r.blocked.join('; '));
+    flash(m);
     state.picked = {}; reload();
   };
   document.querySelectorAll('[data-dec]').forEach(b => b.onclick = async () => { await api('teacher.decide', { telegramId: b.dataset.t, studentId: b.dataset.s, decision: b.dataset.dec }); reload(); });
@@ -195,7 +213,8 @@ function renderTeacher() {
 const REASONS = ['Family matter', 'Health', 'Funeral', 'Appointment', 'Other'];
 
 async function loadReason() {
-  const id = new URLSearchParams(location.search).get('a');
+  const id = qp('a');
+  if (!id) { $('app').innerHTML = diag(); return; }
   state.rz = await api('absence.get', { id });
   if (!state.langSet) { lang = state.rz.language === 'ZH' ? 'zh' : 'en'; state.langSet = true; }
   $('title').textContent = t('reasonTitle'); $('langBtn').textContent = lang === 'zh' ? 'EN' : '中文';
@@ -299,7 +318,14 @@ async function submitReason() {
   setTimeout(() => tg.close(), 1800);
 }
 
-init();
+function diag() {
+  return `<div class="card"><h2>${t('cantOpen')}</h2>
+    <p class="hint">${t('cantOpenHint')}</p>
+    <p class="hint" style="word-break:break-all">build ${BUILD} · view=${esc(VIEW)} · id=${esc(qp('a') || 'none')}
+    <br>search=${esc(location.search || 'empty')}<br>hash=${esc(location.hash ? location.hash.slice(0, 60) + '…' : 'empty')}</p></div>`;
+}
+
+init().catch(e => { $('app').innerHTML = diag(); flash(e && e.message || 'Error'); });
 </script>
 </body>
 </html>
